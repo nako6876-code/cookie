@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Cookie 完全安定版</title>
+<style>
+body{margin:0;font-family:Arial;background:#f5f5f5;display:flex}
+.sidebar{width:220px;background:#777;color:white;height:100vh;position:fixed;display:flex;flex-direction:column;padding-top:60px}
+.sidebar button{background:none;border:none;color:white;padding:14px;text-align:left;cursor:pointer}
+.sidebar button:hover{background:#666}
+header{position:fixed;left:220px;right:0;height:50px;background:#ff0000;color:white;display:flex;align-items:center;justify-content:space-between;padding:0 20px}
+main{margin-left:220px;padding-top:60px;flex:1;display:flex;flex-direction:column;align-items:center}
+.section{display:none;width:900px;background:white;margin:20px;padding:20px;border-radius:8px}
+.thumb{width:240px;height:135px;object-fit:cover;cursor:pointer}
+.videoCard{border-bottom:1px solid #ddd;padding:10px 0}
+.barBg{background:#eee;height:20px;border-radius:6px;margin:5px 0}
+.barFill{background:#4caf50;height:100%;border-radius:6px}
+</style>
+</head>
+<body>
+
+<div class="sidebar">
+<button onclick="showHome()">ホーム</button>
+<button onclick="showShorts()">ショート</button>
+<button onclick="showUpload()">アップロード</button>
+<button onclick="showAnalytics()">アナリティクス</button>
+<button onclick="showRevenue()">収益化</button>
+<button onclick="showBusiness()">ビジネスダッシュボード</button>
+<button onclick="showSponsor()">スポンサー</button>
+<button onclick="showCompany()">株式会社</button>
+</div>
+
+<header>
+<div>
+<button onclick="toggleLogin()" id="loginBtn">ログイン</button>
+<span id="userName"></span>
+</div>
+<h2>Cookie</h2>
+</header>
+
+<main>
+<div id="home" class="section"></div>
+<div id="shorts" class="section"></div>
+<div id="upload" class="section"></div>
+<div id="analytics" class="section"></div>
+<div id="revenue" class="section"></div>
+<div id="business" class="section"></div>
+<div id="sponsor" class="section"></div>
+<div id="company" class="section"></div>
+</main>
+
+<script>
+
+let loggedIn=false;
+let currentUser="";
+let videos=[];
+let channelSubs={};
+let sponsors={};
+let companies={};
+let id=1;
+
+/* 共通 */
+function hideAll(){
+document.querySelectorAll(".section").forEach(s=>s.style.display="none");
+}
+
+/* ログイン */
+function toggleLogin(){
+if(loggedIn){
+loggedIn=false;
+currentUser="";
+loginBtn.innerText="ログイン";
+userName.innerText="";
+showHome();
+return;
+}
+let name=prompt("ユーザー名");
+if(name){
+loggedIn=true;
+currentUser=name;
+loginBtn.innerText="ログアウト";
+userName.innerText=name;
+showHome();
+}
+}
+
+/* アルゴリズム */
+function score(v){
+let ctr=v.imp? v.views/v.imp:0;
+let likeRate=v.views? v.likes/v.views:0;
+return (v.views*0.5)+(likeRate*2)+(ctr*3)+(v.watch*0.2);
+}
+
+/* ホーム */
+function showHome(){
+hideAll();
+home.style.display="block";
+home.innerHTML="<h3>おすすめ動画</h3>";
+
+let sorted=[...videos].sort((a,b)=>score(b)-score(a));
+
+sorted.forEach(v=>{
+if(v.type!=="horizontal")return;
+v.imp+=1;
+
+home.innerHTML+=`
+<div class="videoCard">
+<img src="${v.thumb}" class="thumb" onclick="playVideo(${v.id})">
+<div>
+<strong>${v.title}</strong><br>
+再生:${v.views} | imp:${v.imp}<br>
+投稿者:
+<span style="color:blue;cursor:pointer" onclick="showChannel('${v.uploader}')">
+${v.uploader}
+</span>
+</div>
+</div>`;
+});
+
+if(sorted.length===0){
+home.innerHTML+="<p>動画がありません</p>";
+}
+}
+
+/* ショート */
+function showShorts(){
+hideAll();
+shorts.style.display="block";
+shorts.innerHTML="<h3>ショートフィード</h3>";
+
+let shortVideos=videos.filter(v=>v.type==="short");
+
+shortVideos.forEach(v=>{
+v.imp+=1;
+shorts.innerHTML+=`
+<div style="margin-bottom:30px">
+<video src="${v.url}" height="400" controls onplay="countView(${v.id})"></video>
+<br>再生:${v.views}
+</div>`;
+});
+
+if(shortVideos.length===0){
+shorts.innerHTML+="<p>ショート動画がありません</p>";
+}
+}
+
+/* アップロード */
+function showUpload(){
+hideAll();
+upload.style.display="block";
+upload.innerHTML=`
+<h3>動画アップロード</h3>
+<input id="titleInput" placeholder="タイトル"><br><br>
+<select id="typeSelect">
+<option value="horizontal">横動画</option>
+<option value="short">ショート</option>
+</select><br><br>
+サムネイル（横動画のみ）<br>
+<input type="file" id="thumbInput"><br><br>
+動画ファイル<br>
+<input type="file" id="videoInput"><br><br>
+<button onclick="uploadVideo()">公開</button>
+`;
+}
+
+function uploadVideo(){
+if(!loggedIn)return alert("ログイン必要");
+
+let title=document.getElementById("titleInput").value;
+let type=document.getElementById("typeSelect").value;
+let videoFile=document.getElementById("videoInput").files[0];
+let thumbFile=document.getElementById("thumbInput").files[0];
+
+if(!videoFile)return alert("動画を選択");
+
+let thumbURL="";
+if(type==="horizontal"){
+if(!thumbFile)return alert("横動画はサムネ必要");
+thumbURL=URL.createObjectURL(thumbFile);
+}
+
+videos.push({
+id:id++,
+title:title,
+type:type,
+url:URL.createObjectURL(videoFile),
+thumb:thumbURL,
+views:0,
+imp:0,
+watch:0,
+likes:0,
+dislikes:0,
+uploader:currentUser
+});
+
+alert("投稿成功");
+showHome();
+}
+
+/* 再生 */
+function playVideo(videoId){
+let v=videos.find(x=>x.id===videoId);
+hideAll();
+home.style.display="block";
+
+home.innerHTML=`
+<h3>${v.title}</h3>
+<video src="${v.url}" width="600" controls autoplay onplay="countView(${v.id})"></video>
+<br><br>
+👍${v.likes} 👎${v.dislikes}<br>
+<button onclick="likeVideo(${v.id})">高評価</button>
+<button onclick="dislikeVideo(${v.id})">低評価</button>
+<button onclick="subscribe('${v.uploader}')">登録 ${channelSubs[v.uploader]||0}</button>
+<br><br>
+投稿者:
+<span style="color:blue;cursor:pointer" onclick="showChannel('${v.uploader}')">
+${v.uploader}
+</span>
+<br><br>
+<button onclick="showHome()">戻る</button>
+`;
+}
+
+function countView(id){
+let v=videos.find(x=>x.id===id);
+v.views+=1;
+v.watch+=1;
+}
+
+/* 高評価制限 */
+function likeVideo(id){
+if(!loggedIn)return alert("ログイン必要");
+let v=videos.find(x=>x.id===id);
+if(v["like_"+currentUser])return alert("既に高評価済み");
+v.likes++;
+v["like_"+currentUser]=true;
+playVideo(id);
+}
+
+function dislikeVideo(id){
+if(!loggedIn)return alert("ログイン必要");
+let v=videos.find(x=>x.id===id);
+if(v["dis_"+currentUser])return alert("既に低評価済み");
+v.dislikes++;
+v["dis_"+currentUser]=true;
+playVideo(id);
+}
+
+function subscribe(channel){
+if(!loggedIn)return alert("ログイン必要");
+if(channelSubs[channel+"_"+currentUser])return alert("登録済み");
+channelSubs[channel]=(channelSubs[channel]||0)+1;
+channelSubs[channel+"_"+currentUser]=true;
+alert("登録しました");
+}
+
+/* チャンネル */
+function showChannel(name){
+hideAll();
+home.style.display="block";
+home.innerHTML=`<h3>${name}のチャンネル</h3>
+登録者:${channelSubs[name]||0}<hr>`;
+videos.filter(v=>v.uploader===name).forEach(v=>{
+home.innerHTML+=`${v.title} 再生:${v.views}<br>`;
+});
+}
+
+/* アナリティクス */
+function showAnalytics(){
+hideAll();
+analytics.style.display="block";
+
+let myVideos=videos.filter(v=>v.uploader===currentUser);
+let totalViews=myVideos.reduce((s,v)=>s+v.views,0);
+let totalImp=myVideos.reduce((s,v)=>s+v.imp,0);
+let ctr=totalImp?((totalViews/totalImp)*100).toFixed(1):0;
+
+analytics.innerHTML=`
+<h3>アナリティクス</h3>
+総再生:${totalViews}<br>
+総インプレ:${totalImp}<br>
+CTR:${ctr}%<br>
+登録者:${channelSubs[currentUser]||0}
+`;
+}
+
+/* 収益化 */
+function showRevenue(){
+hideAll();
+revenue.style.display="block";
+
+let myVideos=videos.filter(v=>v.uploader===currentUser);
+let watch=myVideos.reduce((s,v)=>s+v.watch,0);
+let subs=channelSubs[currentUser]||0;
+
+let subP=Math.min(subs/1000*100,100);
+let watchP=Math.min(watch/4000*100,100);
+
+revenue.innerHTML=`
+<h3>収益化条件</h3>
+登録者1000 (${subs})
+<div class="barBg"><div class="barFill" style="width:${subP}%"></div></div>
+視聴時間4000 (${watch})
+<div class="barBg"><div class="barFill" style="width:${watchP}%"></div></div>
+`;
+}
+
+/* ビジネス */
+function showBusiness(){
+hideAll();
+business.style.display="block";
+let myVideos=videos.filter(v=>v.uploader===currentUser);
+let totalViews=myVideos.reduce((s,v)=>s+v.views,0);
+let revenueEst=(totalViews/1000*300).toFixed(0);
+business.innerHTML=`<h3>ビジネスダッシュボード</h3>
+推定広告収益:${revenueEst}円`;
+}
+
+/* スポンサー */
+function showSponsor(){
+hideAll();
+sponsor.style.display="block";
+if(!sponsors[currentUser])sponsors[currentUser]=0;
+sponsor.innerHTML=`<h3>スポンサー</h3>
+収益:${sponsors[currentUser]}円
+<br><button onclick="sponsors[currentUser]+=10000;showSponsor();">スポンサー獲得</button>`;
+}
+
+/* 株式会社 */
+function showCompany(){
+hideAll();
+company.style.display="block";
+if(!companies[currentUser])companies[currentUser]=100000;
+company.innerHTML=`<h3>株式会社</h3>
+企業価値:${companies[currentUser]}円
+<br><button onclick="companies[currentUser]+=50000;showCompany();">成長</button>`;
+}
+
+showHome();
+
+</script>
+</body>
+</html>
